@@ -6,132 +6,191 @@
 | **Author** | Fabian Kloosterman |
 | **Date** | 2026-08-07 |
 | **Repository** | ridescoredc-models |
-| **Proposes** | how a dataset is described (meta-data) |
-| **Depends on** | proposal 0001 — stages, datasets and data packages |
-| **Related** | proposal 0003 — creates a served manifest from descriptions; proposal 0005 — builds database tables from data descriptions |
+| **Proposes** | how a dataset is described (metadata) |
+| **Depends on** | [[0001\|Proposal-0001]] — stages, datasets and data packages |
+| **Related** | [[0003\|Proposal-0003]] resolves the manifest against these descriptions; [[0004\|Proposal-0004]] adds recipes to the grammar; [[0005\|Proposal-0005]] and [[0006\|Proposal-0006]] build and deploy tables from them |
 
 ---
 
 ## 1. Summary
 
-Every dataset a stage writes gets a **dataset description**: a committed YAML file
-beside the stage, stating what each column means, its unit, where it came from,
-how rows are keyed and how they relate to other datasets. `ridescore describe`
-seeds it from data the pipeline has produced and merges into it thereafter; the
-author writes the prose. Every build checks the data against the data description
-and fails on disagreement. Every data package carries a copy of the data description,
-which is what lets a package explain itself to someone who will never see this repository.
+Every dataset a stage writes gets a **dataset description**: a committed file
+stating what each column means, its unit, where it came from, and how rows are
+keyed. A command fills in what a machine can know and the author writes the prose;
+every build checks the data against its description and fails on disagreement; and
+every data package carries a copy, which is what lets a package explain itself to
+someone who will never see this repository.
 
 ## 2. Context
 
-Proposal 0001 produces datasets and bundles them into packages that record how they were produced. Nothing in it records what the data *means*. This proposal adds that part.
+Proposal 0001 produces datasets and bundles them into packages recording how they
+were produced. Nothing in it records what the data *means*. This adds that.
 
 ## 3. Problem
 
-**A dataset does not carry enough information for anyone to interpret the data.** The
-files record column names, types and values. They do not say what a column
-measures, in what units, where it came from, or how to read a missing value. A
-data package adds how the data was produced, which is not the same thing: a
-reader can see which sources were fetched and when, and still not know what
-`parking_presence` records.
+**A dataset does not carry enough to interpret it.** The files record column
+names, types and values. They do not say what a column measures, in what units,
+where it came from, or how to read a missing value. A package adds how the data
+was produced, which is not the same thing: a reader can see which sources were
+fetched and when, and still not know what `parking_presence` records.
 
-**The frontend cannot show anything about the data it draws unless somebody hardcodes
-that information into the frontend.** A label, a unit on a legend, a sentence explaining a score in a popup — each has to be written into the website by hand, because there is
-nowhere else to read it from. That means the same fact is written twice, the two
-drift, and every new column needs a frontend change before anyone can be told what
-it is.
+**The website cannot say anything about the data it draws unless somebody
+hardcodes it there.** A label, a unit on a legend, a sentence in a popup — each
+written into the website by hand, because there is nowhere else to read it from.
+The same fact ends up written twice, the two drift, and every new column needs a
+website change before anyone can be told what it is.
 
 ## 4. Proposal
 
-### 4.1 What a dataset description is
+### 4.1 Every dataset gets a description
 
-A **dataset description** states what a dataset is: each column, what it means or
-where it came from, its units, how rows are keyed, how they relate to other
-datasets. It is a claim about data, so it lives with the stage that produces the data,
-in the repository as a committed file, and is copied into every data package. When the pipeline is executed, the data is checked against its description.
+A **dataset description** is a committed file beside the stage that produces the
+dataset, stating what each column means, its unit, where it came from, how rows
+are keyed, and how they relate to other datasets (A.1, A.2). It is a claim about
+data, so it lives with the code that produces the data rather than with the
+website that draws it, and it says nothing about how anything is drawn.
 
-### 4.2 Creating and updating dataset descriptions
+### 4.2 A command fills in what a machine can know
 
-`ridescore describe <dataset>` reads a dataset the pipeline has already produced
-and writes or updates its description file. When run against a dataset with no
-description, it creates one. When run again after the data changes, **it merges rather
-than overwrites**:
+`ridescore describe <dataset>` reads a dataset the pipeline has produced and
+writes or updates its description: an entry for every new column with the
+machine-known fields filled, types and keys updated in place, a column the data no
+longer carries marked rather than silently dropped, and never a field a person
+wrote overwritten (A.3). The author supplies the rest — what the value means, its
+unit, where it came from. `describe --validate` checks that every file is well
+formed and has no unfilled marker left; it reads no data, so it runs on every
+change.
 
-- **adds** an entry for each new column, with the machine-known fields filled and
-  every prose field set to the marker `TODO`;
-- **updates** machine-known fields in place — type, nullability, key, geometry;
-- **marks** a column the data no longer carries, rather than deleting it silently;
-- **never rewrites a field a person wrote.**
+### 4.3 Every build checks the data against its description
 
-The `ridescore describe` command then reports what it changed and what needs the author's attention. The author is responsible for writing the missing descriptions.
+A build compares what each stage produced against its description and fails on any
+disagreement — a missing or unexpected column, a mismatched type, a duplicate or
+null key, the wrong geometry, or a value outside the range the author declared
+(A.4). A declared range is a claim rather than an observation, which is what makes
+it worth checking: a range re-derived from each run can never be violated, while a
+declared one catches the run that produces a score of 140.
 
-`ridescore describe --validate` checks that every description file is well formed and carries
-no remaining `TODO`. It reads no data, so it runs in CI on every change.
+### 4.4 Every package carries a copy
 
-### 4.3 Checking the agreement between data and data description
+A data package carries a copy of every description, which is what lets it explain
+itself to someone who will never see this repository. Because a description can
+change while the numbers do not, the package version gains a third part (A.5), and
+correcting a sentence costs a re-bundle rather than a rebuild. Computations a
+description might one day declare (e.g., the weights of a blended score) are
+[[0004\|Proposal-0004]]'s subject.
 
-Every `ridescore build` compares what data a stage produced against its description
-and fails the run on any disagreement — a missing or unexpected column, a type that does
-not match, a duplicate or null key, the wrong geometry type or projection, or a value
-outside a column's declared `range`.
+## 5. Pros and cons
 
-**A declared domain is a claim, not an observation.** `describe` seeds `range`
-from the data it first sees, and the author then sets what the column is allowed
-to hold. That is what makes it worth checking: an observed range re-derived from
-each run can never be violated, while a declared one catches the run that
-produces a score of 140.
+### 5.1 The proposed solution
 
-**Build order is data first, description second.** An author gets the computation
-right with no description at all, then generates one from the result and writes
-the prose that cannot be automatically determined from the data by `ridescore describe`.
+**Pros**
 
-#### The check gates the package, not the stage
+- **A package explains itself.** Someone who was never involved can read what each
+  column measures and in what units.
+- **The website reads labels and units from one place.** Today the popup field
+  list exists three times over and the copies disagree.
+- **A bad run is caught.** A range the author declared catches a score of 140; an
+  unexplained column cannot reach a published package.
+- **Descriptions are checked without running the pipeline**, so a mistake is found
+  on the change that introduced it.
 
-A stage that adds a column disagrees with the description that existed before it
-did, and `describe` needs the new data to record the column. That looks circular
-and is not, because **the check runs after a stage's output has been written**. A
-build that fails conformance still leaves the stage's output in the working
-directory, so `describe` always has something to read. What the failure withholds
-is the package: nothing is bundled and nothing is published.
+**Cons**
 
-So the loop is the one in proposal 0001 §4.5 — build,
-describe, build — and the failure says what to do:
+- **A second thing to keep current for every dataset.** The build check is what
+  stops it drifting, but it is still more to write.
+- **An unexplained column blocks publication.** Correct, and it will be felt as
+  friction the first time someone adds one.
+- **A new column cannot be described until its stage has run once**, because the
+  command reads produced data.
+- **Another grammar of our own to maintain**, with its own reader and its own
+  versioning.
 
-```
-  road_segment: data and description disagree
-    + parking_setback   int16    (in the data, not in the description)
-    - slow_street                (in the description, not in the data)
-  run: ridescore describe road_segment
-```
+### 5.2 Alternative: leave meaning in prose and in the website
 
-`ridescore describe <dataset>` runs the stage first if its output is not current,
-so the loop can also be entered from the other end: change the stage, run
-`describe`, and the data is produced and the description updated in one step.
+This is the current state: a column is explained by a comment, a markdown cell, or
+nobody, and the website hardcodes its own labels. It costs nothing to keep, and
+anyone can write a sentence wherever they like. But the explanation never reaches
+anyone who does not have that notebook, the same fact written in two places drifts
+apart, and every new column needs a website change before it can be labelled.
 
-`describe` fills in what a machine can know and marks every new prose field `TODO`, so getting past conformance is easy and getting to a publishable package still requires somebody to say what the new column means.
+### 5.3 Alternative: adopt an existing schema standard
 
-**A description edit costs a re-bundle, not a rebuild.** Prose is not part of a
-stage's cache key, so correcting a sentence recomputes nothing; `ridescore bundle`
-copies the corrected descriptions into a package built earlier, and only the
-description half of the version moves.
+**Frictionless Table Schema** is the closest fit, and [[0001\|Proposal-0001]] already models the data
+package on its parent, the Data Package standard. Its `primaryKey`, `foreignKeys`,
+`constraints.minimum`/`maximum`, `constraints.enum` and `constraints.required`
+cover almost everything §4 asks for, and `frictionless-py` validates data against
+a schema, which is most of the checking work off the shelf. Two gaps: it has no
+field for a unit, and its geospatial support does not declare a geometry type or a
+coordinate system — though GeoParquet already carries both in the file itself.
 
-The grammar reserves room for future extensions, such as description of computations used to derive a columns's values, which would support a later proposal on user-adjustable weights in the front-end.
+**Extending Table Schema is a designed-for case rather than a workaround.** Tools must
+ignore properties they do not recognise, so a `unit` or a geometry declaration can
+simply be added; and a **profile** — a JSON Schema the package declares
+conformance to — can make our additions required and checkable, which is how
+Camtrap DP and Fiscal Data Package extend the same standard. Proposal
+[[0004\|Proposal-0004]]'s recipe would be a custom field property on the same
+footing, and the grammar version A.2 records becomes the profile the package
+declares. One cost: the standard validator ignores what it does not know, so our
+own additions still need our own checking.
 
-### 4.4 Nothing in a description depends on data values
+**dbt's `schema.yml`** covers column descriptions and value checks in a committed
+file, and could travel in a package. But its vocabulary assumes SQL models
+materialised in a warehouse, it has no geometry concept, and adopting the file
+format without the tool means writing our own reader — which is most of what
+rolling our own costs.
 
-A description states a dataset's shape and what it means: columns, types, keys,
-geometry, units, prose, and the domain each value may take. None of that moves
-when a source is refetched and the numbers change.
+**A catalog service** — DataHub, OpenMetadata, Amundsen — describes tables in a
+running system. That metadata cannot travel inside a package to somebody who has
+neither our database nor our tooling, and it cannot be checked in CI without the
+service running.
 
-The rule matters beyond tidiness. Proposal 0006 generates serving SQL and a
-manifest from a package's descriptions and the presentation, and a generated
-bundle is reusable across every package sharing a shape and a description
-revision **only because no part of it depends on values**. A description field
-derived from the data would silently break that.
+## 6. Implementation strategy
 
-### 4.5 What a description file looks like
+All phases depend on [[0001\|Proposal-0001]]'s Phase 1.
 
-A dataset description file is a yaml text file. Here is an example, and the minimal grammar is described in Appendix A.
+**D0 — the grammar and `describe --validate`.** A reader and the check. Needs no
+data, so it lands first and independently.
+
+**D1 — `ridescore describe`.** Seeding and merging from produced data.
+
+**D2 — the check inside `build`.**
+
+**D3 — descriptions carried in the package,** and the third version part.
+
+**Breaking changes**
+
+- **The package version gains a part.** Anything parsing `shape.values` breaks.
+  Cheap now, because nothing outside this repository consumes a package yet.
+- **`build` starts failing on datasets it previously wrote.**
+
+## 7. What this adds to Proposal 0001
+
+Each amends [[0001\|Proposal-0001]] rather than replacing anything in it:
+
+| In 0001 | Amendment |
+|---|---|
+| 0001 A.1, datasets | one dataset, one producing stage, **one description** |
+| 0001 A.2, the data package | carries a copy of every description, and the grammar version |
+| 0001 A.2, the version | gains a third part — see A.5 below |
+| 0001 A.4, commands | gains `ridescore describe` and `describe --validate` |
+| 0001 A.5, stages | the check of §4.3 is applied to whatever a stage returns |
+| 0001 A.6, re-running | a description does not decide a re-run, so an edited description is re-checked without recomputing anything |
+| 0001 A.8, loading | a table gains its key, its indexes and its declared nullability from the description. Column types already come from the package's files |
+| 0001 A.9, contributing | gains a describe step between the first build and the second |
+
+## 8. Open questions
+
+- **Should declared relationships be checked?**
+- **What happens to a marked-removed column?**
+- **Should we adopt Table Schema, Data Package, both, or neither?** (§5.3)
+
+## 9. Comments
+
+---
+
+# Appendix
+
+## A.1 What a description file looks like
 
 ```yaml
 dataset: road_segment
@@ -162,149 +221,103 @@ columns:
     source: DDOT roadway blocks, field SPEEDLIMIT
 ```
 
+One file per dataset, beside the module that produces it. **Nothing in it depends
+on data values**: it states shape and meaning, so none of it moves when a source
+is refetched and the numbers change. Seeding is not an exception — the command
+uses data to *suggest* a range, but what is committed is the author's claim.
 
-### 4.6 The package version gains a third part
+## A.2 The grammar
 
-Proposal 0001 versions a package `shape.values`. A description is a third thing
-that can change on its own, so it gets a third part:
+**Dataset level**
+
+| Field | | |
+|---|---|---|
+| `dataset` | machine | the dataset's name |
+| `title` | author | a short human name |
+| `description` | author | what one row is, and what the dataset is for |
+| `key` | machine | the columns that identify a row |
+| `geometry` | machine | `column`, `type` and `crs`; absent when there is no geometry |
+| `references` | author | how this dataset attaches to another |
+| `columns` | both | one entry per column, in the order the data carries them |
+
+**Column level**
+
+| Field | | |
+|---|---|---|
+| `name`, `type`, `nullable` | machine | type comes from the vocabulary below |
+| `unit` | author | a physical unit, where the number has one |
+| `description` | author | what the value means |
+| `source` | author | a source and its field, or the stage that computed it |
+| `values` | both | for a category column: each permitted value and what it means |
+| `range` | both | for a numeric column: what the column is *allowed* to hold |
+
+**Types.** A small vocabulary mapping onto both parquet and PostgreSQL without
+negotiation: `string`, `bool`, `int16`, `int32`, `int64`, `float32`, `float64`,
+`date`, `timestamp`, `geometry`.
+
+**Markers.** Any author field the command created and nobody has written holds
+`TODO`. A `TODO` anywhere fails `--validate`, but not `build`, because a
+description is allowed to be incomplete while a computation is still being worked
+out.
+
+**Grammar version.** The package records the grammar as a single integer. A
+consumer refuses a version above the one it knows rather than guessing.
+Description files in the repository carry no version: they ship with the library
+that reads them.
+
+## A.3 Creating and updating descriptions
+
+`ridescore describe <dataset>` reads a dataset the pipeline has already produced.
+Given one with no description, it creates it. Run again after the data changes, it
+merges rather than overwrites:
+
+- **adds** an entry for each new column, machine-known fields filled and every
+  prose field set to `TODO`;
+- **updates** machine-known fields in place — type, nullability, key, geometry;
+- **marks** a column the data no longer carries, rather than deleting it silently;
+- **never rewrites a field a person wrote.**
+
+It then reports what it changed and what needs attention.
+
+`describe --build` runs the producing stage first if its output is not current, so
+the loop can be entered from the other end. It is opt-in; the plain command never
+runs a pipeline, and errors if there is no output to read.
+
+## A.4 Checking data against its description
+
+The check runs on every build and covers a missing or unexpected column, a
+mismatched type, a duplicate or null key, the wrong geometry type or projection,
+and a value outside a declared range.
+
+**It gates the package, not the stage.** A stage that adds a column disagrees with
+the description that existed before it, and the command needs the new data to
+record that column. That looks circular and is not: the check runs after a stage's
+output has been written, so a failing build still leaves output to describe. What
+it withholds is the package.
 
 ```
-  3 . 7 . 2      shape 3, 7th data build, 2nd description revision
+  road_segment: data and description disagree
+    + parking_setback   int16    (in the data, not in the description)
+    - slow_street                (in the description, not in the data)
+  run: ridescore describe road_segment
 ```
+
+**Build order is data first, description second.** An author gets the computation
+right with no description at all, then generates one and writes what a machine
+cannot determine.
+
+## A.5 The package version's third part
+
+0001 versions a package `shape.values`. A description changes on its own, so it
+gets a third:
 
 | Part | Moves when | Resets |
 |---|---|---|
 | shape | a column is added, removed, renamed or retyped | — |
 | values | the numbers change and the shape does not | on a shape change |
-| **description** | prose, a unit or a declared domain changes | on a shape change |
+| **description** | prose, a unit or a declared range changes | on a shape change |
 
-**Values and description are independent.** A refresh moves the middle part and
-leaves the last alone; correcting a sentence does the reverse. Neither resets the
-other, because neither implies the other. A shape change resets both, since a new
-shape forces both a rebuild and a new description.
+Values and description are independent: a refresh moves the middle part and leaves
+the last alone, and correcting a sentence does the reverse. A shape change resets
+both.
 
-## 5. What this adds to Proposal 0001
-
-Each of these amends 0001 rather than replacing anything in it:
-
-| In 0001 | Amendment |
-|---|---|
-| §4.1, the CLI | gains `ridescore describe` and `describe --validate` |
-| §4.1, the Python API | gains `describe_dataset(frame)`, the core of the command with no file writing, so the generated half of a description is testable |
-| §4.2, the stage interface | the library applies the conformance check of §4.3 to whatever a stage returns |
-| §4.2, the stage cache | a description is not part of a stage's cache key — changing prose recomputes nothing. The conformance check runs against a stage's output whether that output was computed or reused, so an edited description is re-checked without a rebuild |
-| §4.3, datasets | one dataset, one producing stage, **one description** |
-| §4.4, the data package | `datapackage.json` carries a copy of every description, and the grammar version of Appendix A.7 |
-| §4.4, the package version | gains a third part: `shape.values.description` — see §4.6 |
-| §4.4, bundling | `ridescore bundle` is what makes that cheap: a corrected explanation is fixed by re-bundling what a build already produced, with no stage re-run and no numbers moved |
-| §4.5, the contribution flow | gains the describe step between the first and second `build` |
-| §4.6, loading | a table is built from the description rather than from the parquet schema, so its shape is stated in one place and checked |
-
-## 6. Alternatives considered
-
-| Option | Cost | Why the proposal chooses otherwise |
-|---|---|---|
-| the description declared in code and dumped to a file | two copies of one fact, and a check to keep them in step | the file is the only copy, seeded from data by `describe` |
-| a description emitted at run time | every downstream check becomes as slow as a pipeline run | a committed file, available with no data |
-| no description; rely on the parquet schema | types without meaning, units or provenance, and no prose anywhere | a schema says what a column *is*, not what it means |
-
-## 7. Scope and sequencing
-
-| | Piece | Unblocks | Notes |
-|---|---|---|---|
-| D0 | the grammar of Appendix A, and `describe --validate` | checking a description in CI, with no data | |
-| D1 | `ridescore describe` — seeding and merging from produced data | authoring | |
-| D2 | the conformance check inside `build` | data held to its description | |
-| D3 | descriptions copied into `datapackage.json`, and the second version part | packages that explain themselves | |
-
-## 8. Open questions
-
-## 9. Comments
-
----
-
-## Appendix A. The dataset description file
-
-One file per dataset, YAML, beside the module that produces it. Every field a
-machine can determine is written by `ridescore describe`; every field it cannot
-is written by the author and never rewritten.
-
-### A.1 Dataset level
-
-| Field | | |
-|---|---|---|
-| `dataset` | machine | the dataset's name; matches the file it produces |
-| `title` | author | a short human name |
-| `description` | author | what one row is, and what the dataset is for |
-| `key` | machine | the columns that identify a row, as a list |
-| `geometry` | machine | absent for datasets carrying no geometry |
-| `references` | author | how this dataset attaches to another |
-| `columns` | both | one entry per column, in the order the data carries them |
-
-`geometry` has three fields: `column`, `type` — one of `Point`, `LineString`,
-`Polygon`, `MultiLineString`, `MultiPolygon` — and `crs`, as an authority code.
-
-`references` states that this dataset's key points at another dataset's key,
-which is what lets a score dataset hang off the geography it scores:
-
-```yaml
-references:
-  - columns: [segment_id]
-    dataset: road_segment
-    columns_referenced: [segment_id]
-```
-
-### A.2 Column level
-
-| Field | | |
-|---|---|---|
-| `name` | machine | |
-| `type` | machine | from the vocabulary below |
-| `nullable` | machine | defaults to `true` |
-| `unit` | author | a physical unit, where the number has one |
-| `description` | author | what the value means, and how it was arrived at when that is not obvious |
-| `source` | author | where it came from — a source and its field, or the stage that computed it |
-| `values` | both | for a category column: each permitted value and what it means. Seeded from the data, explained by the author |
-| `range` | both | for a numeric column: the domain a value may take. Seeded from the observed minimum and maximum, then owned by the author, who decides what the column is *allowed* to hold |
-
-### A.3 Types
-
-A small vocabulary that maps onto both parquet and PostgreSQL without
-negotiation: `string`, `bool`, `int16`, `int32`, `int64`, `float32`, `float64`,
-`date`, `timestamp`, `geometry`.
-
-### A.4 Markers
-
-Any author field that `describe` created and nobody has written yet holds the
-string `TODO`. A `TODO` anywhere fails `describe --validate`, so an
-unexplained column cannot reach a published package. It does not fail `build`,
-because a description is allowed to be incomplete while a computation is still
-being worked out.
-
-### A.5 What the file does not carry
-
-Provenance belongs to the run, not to the dataset: which sources were fetched,
-when, under which licence, and which version of the library built the data are
-recorded once per run and travel in the package rather than being repeated in
-every description.
-
-### A.6 Reserved
-
-A column produced by a declared computation will carry a nested `recipe` node
-naming an operation and its inputs. It is reserved here so that adding it later
-extends the grammar rather than changing it. A future proposal defines the
-operations and what evaluates them; nothing in this proposal reads the node, and
-`describe` never writes one.
-
-### A.7 Versioning the grammar
-
-`datapackage.json` records the grammar as a single integer:
-
-```json
-{ "description_grammar": 1 }
-```
-
-Once per package rather than once per file, and an integer rather than a
-major/minor pair, since there is one dimension of change here. A consumer refuses
-a version above the one it knows rather than guessing at it. Description files in
-the repository carry no version: they ship with the library that reads them.
