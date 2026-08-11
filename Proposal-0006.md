@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Draft — for team review |
+| **Status** | Unfinished Draft |
 | **Author** | Fabian Kloosterman |
 | **Date** | 2026-08-07 |
 | **Repository** | ridescoredc-models |
 | **Decides** | how packages and bundles reach a serving database, and what runs when |
-| **Depends on** | proposal 0001 (packages and `load`), proposal 0003 (the presentation), proposal 0005 (what is loaded where) |
+| **Depends on** | proposal [[0001\|Proposal-0001]] (packages and `load`), proposal [[0003\|Proposal-0003]] (the presentation), proposal [[0005\|Proposal-0005]] (what is loaded where) |
 
 ---
 
@@ -63,14 +63,14 @@ A deployment consumes two published artifacts, produced elsewhere:
 | | Holds | Built by |
 |---|---|---|
 | **the data package** | datasets, their descriptions, and how the run was made | the pipeline — proposal 0001 |
-| **the deployment bundle** | the serving SQL for each layer, and the manifest with endpoint addresses left open | `ridescore generate`, from a package and the presentation — proposal 0003 |
+| **the deployment bundle** | the serving SQL for each layer, and the manifest with endpoint addresses left open | `ridescore generate`, from a package and the presentation — proposal [[0003\|Proposal-0003]] |
 
 **The data package carries no presentation-derived material** — no serving SQL,
 no manifest, nothing about palettes or labels. It is a claim about the world, and
 correcting a legend must never require republishing it.
 
 **A bundle declares which packages it applies to**: a shape and a description
-revision, any data build (proposal 0003 §4.7). A routine refresh therefore
+revision, any data build (proposal [[0003\|Proposal-0003]] §4.7). A routine refresh therefore
 publishes a package and reuses the bundle already deployed; a legend fix
 publishes a bundle over the package already deployed.
 
