@@ -7,7 +7,7 @@
 | **Date** | 2026-08-07 |
 | **Repository** | ridescoredc-models |
 | **Decides** | how the database is divided, who owns each part, and what migrations govern |
-| **Depends on** | proposal 0001 (`load`), proposal 0002 (dataset descriptions) |
+| **Depends on** | proposal [[0001\|Proposal-0001]] (`load`), proposal [[0002\|Proposal-0002]] (dataset descriptions) |
 
 ---
 
